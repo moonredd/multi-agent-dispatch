@@ -1,0 +1,11 @@
+{
+  "allowed_roots": [
+    "F:\\Codex\\Projects"
+  ],
+  "forbidden_exact_roots": [
+    "F:\\Codex",
+    "F:\\Codex\\Projects",
+    "F:\\Codex\\Projects\\多agent协作\\协作工具",
+    "F:\\Codex\\Projects\\多agent协作\\协作工具\\验收"
+  ]
+}

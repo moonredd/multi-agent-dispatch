@@ -1,0 +1,6 @@
+{
+  "name": "multi-agent-dispatch",
+  "displayName": "Multi-Agent Dispatch (DeepSeek V4 Pro + Codex)",
+  "version": "3.1.0",
+  "description": "Global three-party collaboration bundle (V3.1): hard-guarded DeepSeek V4 Pro MCP, Codex 3-mode guarded dispatch, tiered delivery QA, and soft cost budgets."
+}

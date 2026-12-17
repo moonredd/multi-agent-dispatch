@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "opencode_delegate": {
+      "command": "F:\\Codex\\Projects\\OpenCode-Delegate-MCP\\runtime\\node.exe",
+      "args": [
+        "F:\\Codex\\Projects\\多agent协作\\协作工具\\deepseek-mcp\\launch.mjs"
+      ],
+      "env": {
+        "MULTI_AGENT_ALLOWED_ROOTS_FILE": "F:\\Codex\\Projects\\多agent协作\\协作工具\\allowed-roots.json"
+      },
+      "timeoutSeconds": 240
+    }
+  }
+}
