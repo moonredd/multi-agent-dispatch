@@ -1,0 +1,46 @@
+diff --git a/src/backend.ts b/src/backend.ts
+index 55530a0..e166741 100644
+--- a/src/backend.ts
++++ b/src/backend.ts
+@@ -10,3 +10,4 @@
+ import { spawn } from "node:child_process";
+-import { existsSync } from "node:fs";
++import { existsSync, mkdirSync, writeFileSync } from "node:fs";
++import { join } from "node:path";
+
+@@ -94,2 +95,3 @@ function runProcess(
+         stdio: ["ignore", "pipe", "pipe"],
++        windowsHide: true,
+       });
+@@ -224,3 +226,3 @@ export function parseOpencodeJsonl(stdout: string): {
+
+-  return { text: textChunks.join("\n").trim(), sessionId, usage, actions };
++  return { text: (textChunks.at(-1) ?? "").trim(), sessionId, usage, actions };
+ }
+@@ -250,3 +252,3 @@ export class OpenCodeBackend implements Backend {
+   private buildArgs(req: DelegateRequest): string[] {
+-    const args = ["run", "--dir", req.directory, "--format", "json"];
++    const args = ["run", "--standalone", "--format", "json"];
+     if (req.model) args.push("--model", req.model);
+@@ -254,3 +256,3 @@ export class OpenCodeBackend implements Backend {
+     if (req.variant) args.push("--variant", req.variant);
+-    if (req.autoApprove) args.push("--auto");
++    if (req.autoApprove) throw new Error("Local integration refuses auto approval; use the existing project permissions.");
+     if (req.session) {
+@@ -292,2 +294,9 @@ export class OpenCodeBackend implements Backend {
+
++    const logDir = process.env.OPENCODE_DELEGATE_LOG_DIR;
++    if (logDir) {
++      mkdirSync(logDir, { recursive: true });
++      const stem = `delegate-${Date.now()}-${process.pid}`;
++      writeFileSync(join(logDir, `${stem}.events.jsonl`), res.stdout, { mode: 0o600 });
++      writeFileSync(join(logDir, `${stem}.stderr.txt`), res.stderr, { mode: 0o600 });
++    }
+     const parsed = parseOpencodeJsonl(res.stdout);
+@@ -307,4 +316,4 @@ export class OpenCodeBackend implements Backend {
+
+-    if (res.code !== 0) {
+-      const detail = res.stderr.trim() || parsed.text || "unknown error";
++    if (res.code !== 0 || !parsed.text) {
++      const detail = res.stderr.trim() || parsed.text || "empty worker output";
+       return {
