@@ -6,7 +6,8 @@
         "F:\\Codex\\Projects\\多agent协作\\协作工具\\deepseek-mcp\\launch.mjs"
       ],
       "env": {
-        "MULTI_AGENT_ALLOWED_ROOTS_FILE": "F:\\Codex\\Projects\\多agent协作\\协作工具\\allowed-roots.json"
+        "MULTI_AGENT_ALLOWED_ROOTS_FILE": "F:\\Codex\\Projects\\多agent协作\\协作工具\\allowed-roots.json",
+        "MCP_CONFIG_REV": "3.1.1"
       },
       "timeoutSeconds": 240
     }

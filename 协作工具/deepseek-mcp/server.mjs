@@ -85,7 +85,13 @@ export function createGuardedServer(deps = {}) {
       },
     },
     async (args) => {
-      let models = await backend.listModels(opencodeBin, args.provider);
+      // opencode.exe models rejects positional provider args; filter locally in JS instead
+      const allModels = await backend.listModels(opencodeBin);
+      let models = allModels;
+      if (args.provider) {
+        const prefix = args.provider.toLowerCase() + "/";
+        models = models.filter((m) => m.toLowerCase().startsWith(prefix));
+      }
       if (args.contains) {
         const needle = args.contains.toLowerCase();
         models = models.filter((m) => m.toLowerCase().includes(needle));
@@ -96,7 +102,7 @@ export function createGuardedServer(deps = {}) {
         total,
         count: sliced.length,
         locked_model: LOCKED_MODEL,
-        locked_model_available: sliced.includes(LOCKED_MODEL),
+        locked_model_available: allModels.includes(LOCKED_MODEL),
         models: sliced,
       };
       return {

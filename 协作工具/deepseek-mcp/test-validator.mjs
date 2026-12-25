@@ -313,6 +313,23 @@ try {
     assert.deepEqual(toolNames.sort(), ["delegate_task", "get_delegate_config", "list_models"]);
   });
 
+  await test("list_models filters provider locally without passing positional provider to opencode CLI", async () => {
+    let passedProviderArg = "UNSET";
+    const mock = {
+      async listModels(_bin, providerArg) {
+        passedProviderArg = providerArg;
+        return ["deepseek/deepseek-flash", "deepseek/deepseek-v4-pro", "openai/gpt-5"];
+      },
+    };
+    const server = createGuardedServer({ backend: mock, ledgerPath, validationOpts: testValidationOpts });
+    const listTool = server._registeredTools.list_models;
+    const out = await listTool.handler({ provider: "deepseek", limit: 1, response_format: "json" });
+    assert.equal(passedProviderArg, undefined, "Must NOT pass positional provider arg to backend.listModels");
+    assert.equal(out.structuredContent.total, 2);
+    assert.equal(out.structuredContent.count, 1);
+    assert.equal(out.structuredContent.locked_model_available, true);
+  });
+
   console.log(`\nALL ${passed} NODE VALIDATOR TESTS PASSED (0 real opencode spawns).`);
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

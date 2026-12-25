@@ -28,9 +28,9 @@
 | 任务预算 | 典型需求 | 默认执行路径 | Codex |
 | :-- | :-- | :-- | :-- |
 | **S** 简单 | 文案、注释、局部修正 | Antigravity 本地完成 | 0 次 |
-| **M** 常规 | 增加一个接口并补测试 | DeepSeek 合并执行，Antigravity 跑测 | 0 次 |
-| **L** 复杂 | 多模块改造 | 先定接口，互不依赖的模块可并行 | 按需 1 次 |
-| **XL** 疑难 | 竞态、数据迁移、核心算法 | 可直接请 Codex 审查，无需先让 DeepSeek 试错 | 按需 1 次 |
+| **M** 常规 | 单模块功能、普通 Bug、补单测 | Antigravity 直接完成与验收（DeepSeek 默认 0 次，用户点名除外） | 0 次 |
+| **L** 复杂 | 多模块改造、成套脚本/画图/长报告 | 先定接口，独立脚本/画图/报告优先派 DeepSeek V4 Pro 并由 Antigravity 亲自检查验收，互不依赖可并行 | 按需 1 次 |
+| **XL** 疑难 | 竞态、数据迁移、核心算法 | 可直接请 Codex 审查，无需先让 DeepSeek 试错；规格清晰大块实现交 DeepSeek 并必检 | 按需 1 次 |
 
 - **低风险**核对需求、文件差异和修改范围。**中风险**增加相关编译、测试与接口检查。**高风险**还需核对不变量、异常场景和回滚方案。
 - 同一需求复用 `task_id`，并行模块用 `subtask_id`，重试递增 `attempt_id`。同一实现问题最多交给 DeepSeek 定向返工一次。账号、权限和环境错误先在本地排查。
@@ -206,7 +206,7 @@ Copy-Item -LiteralPath "$root\multi-agent-dispatch" -Destination $plugin -Recurs
 | --- | --- |
 | `multi-agent-dispatch_opencode_delegate` | `get_delegate_config`、`list_models`、`delegate_task` |
 
-用 `get_delegate_config` 核对 `locked_model` 和 `allowed_roots_enforced=true`。用 `list_models` 时只传 `contains="deepseek-v4-pro"`，不要给本版 CLI 传位置参数 `deepseek`。
+用 `get_delegate_config` 核对 `locked_model` 和 `allowed_roots_enforced=true`。用 `list_models` 可直接传 `provider="deepseek"` 或 `contains="deepseek-v4-pro"`（包装层在本地过滤，不向本版 CLI 传位置参数）。
 
 <a id="check"></a>
 ## 离线自检
