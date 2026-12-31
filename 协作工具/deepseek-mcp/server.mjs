@@ -11,7 +11,7 @@ import {
 
 const REPO_ROOT = "F:\\Codex\\Projects\\OpenCode-Delegate-MCP\\repo";
 const OPENCODE_BIN = "F:\\Codex\\Projects\\OpenCode-DeepSeek\\bin\\opencode.exe";
-const DEFAULT_TIMEOUT_MS = 180_000;
+const DEFAULT_TIMEOUT_MS = 300_000;
 
 const importFromRepo = (rel) => import(pathToFileURL(path.join(REPO_ROOT, rel)).href);
 

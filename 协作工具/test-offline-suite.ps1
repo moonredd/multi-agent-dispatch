@@ -119,6 +119,9 @@ try {
   Assert-Fail "OpenCode-Pro collection F:\Codex\Projects" { powershell -NoProfile -File "$root\OpenCode-Pro.ps1" -WorkingDirectory "F:\Codex\Projects" -Task "x" -DryRun }
   Assert-Fail "OpenCode-Pro production allowed-roots blocks unauthorized temp dir" { powershell -NoProfile -File "$root\OpenCode-Pro.ps1" -WorkingDirectory $orig -Task "x" -DryRun }
   Assert-Fail "OpenCode-Pro rejects flash" { powershell -NoProfile -File "$root\OpenCode-Pro.ps1" -WorkingDirectory $orig -Model deepseek/deepseek-flash -Task "x" -AllowedRootsFile $policyFile -DryRun }
+  $ocDry = (Run-Pass "OpenCode-Pro default timeout 300s" { powershell -NoProfile -File "$root\OpenCode-Pro.ps1" -WorkingDirectory $orig -Task "x" -AllowedRootsFile $policyFile -DryRun }) | ConvertFrom-Json
+  if ($ocDry.timeout_sec -ne 300) { throw "Expected OpenCode-Pro default timeout_sec=300, got $($ocDry.timeout_sec)" }
+  Pass "OpenCode-Pro default timeout_sec=300 verified"
 
   # OpenCode-Pro timeout
   $env:OPENCODE_EXE = $sleeper
@@ -244,16 +247,34 @@ exit /b 0
   if ($null -ne $mLoc.deepseek_first_pass.acceptance_rate) { throw "Expected null first-pass rate when 0 DeepSeek samples" }
   Pass "P0-1 zero DeepSeek samples returns null acceptance_rate"
 
-  # 4d. V3.1 TaskTier & RiskLevel optional tagging + grouped metrics
+  # 4d. V3.1 TaskTier & RiskLevel optional tagging + case normalization + grouped metrics
   $tierLedger = Join-Path $tmp "tier_v31.jsonl"
   $null = Run-Pass "V3.1 S/low" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "v31-s" -ProjectDirectory $orig -RecordType antigravity-local -Outcome accepted -TaskTier S -RiskLevel low -ReasonCode verified_ok -LedgerPath $tierLedger }
-  $null = Run-Pass "V3.1 S/high (decoupled risk)" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "v31-sh" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -TaskTier S -RiskLevel high -ReasonCode verified_ok -LedgerPath $tierLedger }
-  $null = Run-Pass "V3.1 XL/high" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "v31-xl" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -TaskTier XL -RiskLevel high -ReasonCode verified_ok -LedgerPath $tierLedger }
-  $mTier = (Run-Pass "Show-Metrics V3.1 tiers" { powershell -NoProfile -File "$root\Show-Metrics.ps1" -LedgerPath $tierLedger -AsJson }) | ConvertFrom-Json
-  if ($mTier.by_task_tier.S -ne 2 -or $mTier.by_task_tier.XL -ne 1 -or $mTier.by_risk_level.low -ne 1 -or $mTier.by_risk_level.high -ne 2) {
-    throw "V3.1 tier/risk breakdown mismatch: $($mTier | ConvertTo-Json -Depth 4)"
+  $recMixed = (Run-Pass "V3.1 mixed-case High/m" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "v31-sh" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -TaskTier m -RiskLevel High -ReasonCode verified_ok -LedgerPath $tierLedger }) | ConvertFrom-Json
+  if ($recMixed.risk_level -ne 'high' -or $recMixed.task_tier -ne 'M') {
+    throw "Record-TaskOutcome did not normalize RiskLevel/TaskTier case: $($recMixed | ConvertTo-Json -Compress)"
   }
-  Pass "V3.1 optional TaskTier/RiskLevel breakdown verified (S=2, XL=1, low=1, high=2)"
+  $null = Run-Pass "V3.1 XL/high" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "v31-xl" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -TaskTier XL -RiskLevel high -ReasonCode verified_ok -LedgerPath $tierLedger }
+  # Legacy mixed-case historical row directly in ledger must also normalize & merge cleanly
+  $legacyRow = [ordered]@{ event_id="ev-legacy-hi"; ts="2026-12-30T10:00:00Z"; task_id="v31-legacy"; subtask_id="default"; attempt_id="final"; project_hash="aabbccdd1122"; executor="antigravity-local"; mode="antigravity-local"; trigger_reason="local-direct"; ok=$true; verification_status="verified"; accepted=$true; outcome="accepted"; task_tier="s"; risk_level="High"; error_code="none" }
+  [IO.File]::AppendAllText($tierLedger, (($legacyRow | ConvertTo-Json -Compress) + "`n"), $utf8)
+  $mTier = (Run-Pass "Show-Metrics V3.1 tiers" { powershell -NoProfile -File "$root\Show-Metrics.ps1" -LedgerPath $tierLedger -AsJson }) | ConvertFrom-Json
+  $riskKeys = @($mTier.by_risk_level.PSObject.Properties.Name)
+  if ($mTier.by_task_tier.S -ne 2 -or $mTier.by_task_tier.M -ne 1 -or $mTier.by_task_tier.XL -ne 1 -or $mTier.by_risk_level.low -ne 1 -or $mTier.by_risk_level.high -ne 3 -or ($riskKeys -ccontains 'High')) {
+    throw "V3.1 tier/risk normalization mismatch: $($mTier | ConvertTo-Json -Depth 4)"
+  }
+  Pass "V3.1 TaskTier/RiskLevel case normalization & legacy merge verified (S=2, M=1, XL=1, low=1, high=3)"
+
+  # 4e. Stage-B hardening: manual -FirstPassStatus passed MUST NOT mask an actual DeepSeek timeout/failure
+  $fpGuardLedger = Join-Path $tmp "fp_guard.jsonl"
+  $dsTimeoutRow = [ordered]@{ event_id="ev-to-1"; ts="2026-12-31T10:00:00Z"; task_id="t-to-masked"; subtask_id="default"; attempt_id="1"; project_hash="aabbccdd1122"; executor="deepseek-v4-pro"; mode="delegate"; trigger_reason="delegated"; ok=$false; verification_status="verified"; requested_model="deepseek/deepseek-v4-pro"; actual_model="deepseek/deepseek-v4-pro"; uncached_input_tokens=500; cached_input_tokens=100; output_tokens=1000; weighted_tokens=4510; tool_turns=0; duration_s=180.1; cost_amount=0.05; cost_currency="unconfirmed_provider_unit"; cost_unit="opencode_reported_cost"; cost_source="opencode_session_export"; rework=$false; accepted=$null; error_code="timeout" }
+  [IO.File]::AppendAllText($fpGuardLedger, (($dsTimeoutRow | ConvertTo-Json -Compress) + "`n"), $utf8)
+  $null = Run-Pass "t-to-masked outcome with manual FirstPassStatus=passed" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "t-to-masked" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -FirstPassStatus passed -TaskTier L -RiskLevel high -ReasonCode verified_ok -LedgerPath $fpGuardLedger }
+  $mFpGuard = (Run-Pass "Show-Metrics fp guard" { powershell -NoProfile -File "$root\Show-Metrics.ps1" -LedgerPath $fpGuardLedger -AsJson }) | ConvertFrom-Json
+  if ($mFpGuard.deepseek_first_pass.passed -ne 0 -or $mFpGuard.deepseek_first_pass.failed -ne 1 -or $mFpGuard.deepseek_first_pass.acceptance_rate -ne 0) {
+    throw "Manual FirstPassStatus=passed masked DeepSeek timeout failure: $($mFpGuard.deepseek_first_pass | ConvertTo-Json -Compress)"
+  }
+  Pass "DeepSeek timeout cannot be masked by manual -FirstPassStatus passed (failed=1, rate=0)"
 
   # ===== 5. V3.1 Plugin Rules, Skill & Code Consistency Checks =====
   $plgRoot = Join-Path $env:USERPROFILE '.gemini\config\plugins\multi-agent-dispatch'

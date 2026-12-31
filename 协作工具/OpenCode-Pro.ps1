@@ -18,7 +18,7 @@ param(
   [string]$SubtaskId = 'default',
   [ValidateRange(1, 99)][int]$AttemptId = 1,
   [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$RunName = ('oc-pro-' + (Get-Date -Format 'yyyyMMdd-HHmmss')),
-  [ValidateRange(2, 1800)][int]$TimeoutSec = 180,
+  [ValidateRange(2, 1800)][int]$TimeoutSec = 300,
   [ValidateRange(2, 60)][int]$SessionExportTimeoutSec = 8,
   [string]$LedgerPath,
   [string]$AllowedRootsFile,

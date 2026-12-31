@@ -306,11 +306,13 @@ try {
     }
   });
 
-  await test("MCP server registers only 3 guarded tools", async () => {
+  await test("MCP server registers only 3 guarded tools and defaults timeout_ms to 300000", async () => {
     const mock = new MockBackend();
     const server = createGuardedServer({ backend: mock, ledgerPath, validationOpts: testValidationOpts });
     const toolNames = Object.keys(server._registeredTools ?? {});
     assert.deepEqual(toolNames.sort(), ["delegate_task", "get_delegate_config", "list_models"]);
+    const cfgOut = await server._registeredTools.get_delegate_config.handler({ response_format: "json" });
+    assert.equal(cfgOut.structuredContent.timeout_ms, 300_000);
   });
 
   await test("list_models filters provider locally without passing positional provider to opencode CLI", async () => {

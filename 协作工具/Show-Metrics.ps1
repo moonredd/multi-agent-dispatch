@@ -128,12 +128,14 @@ foreach ($g in $taskGroups) {
   }
 
   $tierVal = [string](Get-Prop $finalOutcome 'task_tier')
-  if ([string]::IsNullOrWhiteSpace($tierVal)) { $tierVal = 'unspecified' }
+  if ([string]::IsNullOrWhiteSpace($tierVal) -or $tierVal -ieq 'unspecified') { $tierVal = 'unspecified' }
+  else { $tierVal = $tierVal.Trim().ToUpperInvariant() }
   if (-not $byTaskTier.Contains($tierVal)) { $byTaskTier[$tierVal] = 0 }
   $byTaskTier[$tierVal]++
 
   $riskVal = [string](Get-Prop $finalOutcome 'risk_level')
   if ([string]::IsNullOrWhiteSpace($riskVal)) { $riskVal = 'unspecified' }
+  else { $riskVal = $riskVal.Trim().ToLowerInvariant() }
   if (-not $byRiskLevel.Contains($riskVal)) { $byRiskLevel[$riskVal] = 0 }
   $byRiskLevel[$riskVal]++
 
@@ -158,26 +160,32 @@ foreach ($g in $taskGroups) {
     $explicitFp = 'unspecified'
     if ($null -ne $firstPassEvent) {
       $fpVal = [string](Get-Prop $firstPassEvent 'first_pass_status')
-      if ($fpVal -and $fpVal -ne 'unspecified') { $explicitFp = $fpVal }
+      if ($fpVal -and $fpVal -ne 'unspecified') { $explicitFp = $fpVal.Trim().ToLowerInvariant() }
     } elseif ($null -ne $finalOutcome) {
       $fpVal = [string](Get-Prop $finalOutcome 'first_pass_status')
-      if ($fpVal -and $fpVal -ne 'unspecified') { $explicitFp = $fpVal }
+      if ($fpVal -and $fpVal -ne 'unspecified') { $explicitFp = $fpVal.Trim().ToLowerInvariant() }
     }
 
-    if ($explicitFp -eq 'passed') {
-      $dsFirstPassPassed++
-    } elseif ($explicitFp -eq 'failed') {
+    $escalatedToCodex = ($codexItems.Count -gt 0)
+    $anyDsFailed = (@($dsItems | Where-Object { $_.ok -ne $true -or (Get-Prop $_ 'verification_status') -ne 'verified' }).Count -gt 0)
+
+    if ($explicitFp -eq 'failed') {
       $dsFirstPassFailed++
     } elseif ($explicitFp -eq 'cancelled_before_acceptance' -or $state -eq 'cancelled_before_acceptance') {
       $dsCancelledBeforeAcceptance++
+    } elseif ($explicitFp -eq 'passed') {
+      # Never let manual -FirstPassStatus passed mask an actual DeepSeek failure/timeout, rework, or Codex escalation
+      if ($hadRework -or $escalatedToCodex -or $anyDsFailed) {
+        $dsFirstPassFailed++
+      } else {
+        $dsFirstPassPassed++
+      }
     } elseif ($state -eq 'pending') {
       $dsPendingAcceptance++
     } elseif ($state -eq 'rejected') {
       # Final failure MUST stay in denominator as first-pass failed
       $dsFirstPassFailed++
     } elseif ($state -eq 'delivered') {
-      $escalatedToCodex = ($codexItems.Count -gt 0)
-      $anyDsFailed = (@($dsItems | Where-Object { $_.ok -ne $true -or (Get-Prop $_ 'verification_status') -ne 'verified' }).Count -gt 0)
       if ($hadRework -or $escalatedToCodex -or $anyDsFailed) {
         $dsFirstPassFailed++
       } else {

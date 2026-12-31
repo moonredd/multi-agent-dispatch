@@ -7,9 +7,9 @@
       ],
       "env": {
         "MULTI_AGENT_ALLOWED_ROOTS_FILE": "F:\\Codex\\Projects\\多agent协作\\协作工具\\allowed-roots.json",
-        "MCP_CONFIG_REV": "3.1.1"
+        "MCP_CONFIG_REV": "3.1.2"
       },
-      "timeoutSeconds": 240
+      "timeoutSeconds": 360
     }
   }
 }

@@ -43,6 +43,11 @@ $norm = if ($full -match '^[A-Za-z]:\\*$') { $full.Substring(0, 2).ToLowerInvari
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $projHash = -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($norm))[0..5] | ForEach-Object { $_.ToString('x2') })
 
+$RiskLevel = $RiskLevel.ToLowerInvariant()
+$TaskTier = if ($TaskTier -ieq 'unspecified') { 'unspecified' } else { $TaskTier.ToUpperInvariant() }
+$Outcome = $Outcome.ToLowerInvariant()
+$FirstPassStatus = $FirstPassStatus.ToLowerInvariant()
+
 $errCode = if ($Outcome -eq 'accepted') { 'none' } elseif ($ReasonCode -ne 'none') { $ReasonCode } else { 'other' }
 $durVal = if ($null -ne $DurationSec) { [math]::Round([double]$DurationSec, 1) } else { $null }
 

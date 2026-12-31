@@ -673,7 +673,7 @@ export async function executeValidatedDelegate(args, deps) {
   const {
     backend,
     opencodeBin,
-    timeoutMs = 180_000,
+    timeoutMs = 300_000,
     sessionExportTimeoutMs = SESSION_EXPORT_TIMEOUT_MS,
     verifySessionModel = verifySessionModelLocal,
     ledgerPath = DEFAULT_LEDGER_PATH,
