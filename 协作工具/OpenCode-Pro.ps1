@@ -292,9 +292,22 @@ $startedIso = (Get-Date).ToUniversalTime().ToString('o')
 $eventId = 'ev-' + (Get-Date -Format 'yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
+$proConfigDir = Join-Path $toolRoot 'deepseek-mcp\opencode-config'
+$configuredBuildSteps = 20
+$proConfigFile = Join-Path $proConfigDir 'opencode\opencode.json'
+if (Test-Path -LiteralPath $proConfigFile -PathType Leaf) {
+  try {
+    $proCfgObj = Get-Content -LiteralPath $proConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($proCfgObj.agents.build.steps) { $configuredBuildSteps = [int]$proCfgObj.agents.build.steps }
+  } catch { }
+}
+
 try {
   if (-not $env:OPENCODE_EXE) {
     . (Join-Path $ocRoot 'Set-OpenCodeEnvironment.ps1') -WithKey
+    if (Test-Path -LiteralPath $proConfigDir -PathType Container) {
+      $env:XDG_CONFIG_HOME = $proConfigDir
+    }
   }
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   $procRes = Invoke-BoundedProcess -exe $ocExe -argArr ($argv + @($taskText)) -cwd $dir -stdoutFile $evPath -stderrFile $errPath -timeoutSec $TimeoutSec
@@ -346,8 +359,13 @@ try {
   $evidence = 'unverified_no_session_id'
   $rawSessionDir = $null
   $canonSessionDir = $null
+  $assistantTurns = $null
+  $lengthTruncations = $null
+  $hitStepLimit = $false
 
   if ($sessionId -and -not $timedOut) {
+    # Strip DEEPSEEK_API_KEY during read-only session export so --standalone can never spend quota auto-resuming old sessions
+    [Environment]::SetEnvironmentVariable('DEEPSEEK_API_KEY', $null, 'Process')
     $expRes = Invoke-BoundedProcess -exe $ocExe -argArr @('session', 'export', '--standalone', $sessionId) -cwd $dir -stdoutFile $expOutPath -stderrFile $expErrPath -timeoutSec $SessionExportTimeoutSec
     if ($expRes.timed_out) {
       $evidence = 'unverified_export_timeout'
@@ -366,11 +384,20 @@ try {
         if ($exp.info.model.providerID -and $exp.info.model.id) {
           [void]$models.Add("$($exp.info.model.providerID)/$($exp.info.model.id)")
         }
+        $asstCount = 0
+        $lenCount = 0
         foreach ($m in @($exp.messages)) {
-          if ($m.type -eq 'assistant' -and $m.model.providerID -and $m.model.id) {
-            [void]$models.Add("$($m.model.providerID)/$($m.model.id)")
+          if ($m.type -eq 'assistant') {
+            $asstCount++
+            if ($m.finish -eq 'length') { $lenCount++ }
+            if ($m.model.providerID -and $m.model.id) {
+              [void]$models.Add("$($m.model.providerID)/$($m.model.id)")
+            }
           }
         }
+        $assistantTurns = $asstCount
+        $lengthTruncations = $lenCount
+        $hitStepLimit = ($configuredBuildSteps -gt 0 -and $asstCount -ge $configuredBuildSteps)
         if ($models.Count -gt 0) {
           $actualModel = ($models -join ',')
           $evidence = 'opencode_session_export'
@@ -458,6 +485,9 @@ try {
     weighted_tokens       = $weighted
     usage_source          = $usageSource
     tool_turns            = $toolCount
+    assistant_turns       = $assistantTurns
+    length_truncations    = $lengthTruncations
+    hit_step_limit        = $hitStepLimit
     duration_s            = $durS
     cost_amount           = $costAmt
     cost_currency         = $costCurrency
@@ -504,6 +534,9 @@ try {
       cost_source           = $costSource
     }
     tool_turns          = $toolCount
+    assistant_turns     = $assistantTurns
+    length_truncations  = $lengthTruncations
+    hit_step_limit      = $hitStepLimit
     result              = $finalText
   }
   $outObj | ConvertTo-Json -Depth 5

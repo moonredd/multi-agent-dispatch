@@ -167,7 +167,11 @@ foreach ($g in $taskGroups) {
     }
 
     $escalatedToCodex = ($codexItems.Count -gt 0)
-    $anyDsFailed = (@($dsItems | Where-Object { $_.ok -ne $true -or (Get-Prop $_ 'verification_status') -ne 'verified' }).Count -gt 0)
+    $anyDsFailed = (@($dsItems | Where-Object {
+      $_.ok -ne $true -or
+      (Get-Prop $_ 'verification_status') -ne 'verified' -or
+      (Get-Prop $_ 'hit_step_limit') -eq $true
+    }).Count -gt 0)
 
     if ($explicitFp -eq 'failed') {
       $dsFirstPassFailed++
@@ -319,6 +323,8 @@ $summary = [ordered]@{
     calls                               = $dsRows.Count
     failures                            = @($dsRows | Where-Object { $_.ok -ne $true }).Count
     unverified_calls                    = @($dsRows | Where-Object { (Get-Prop $_ 'verification_status') -eq 'unverified' }).Count
+    length_truncated_calls              = @($dsRows | Where-Object { $lt = Get-Prop $_ 'length_truncations'; $null -ne $lt -and [int]$lt -gt 0 }).Count
+    step_limit_calls                    = @($dsRows | Where-Object { (Get-Prop $_ 'hit_step_limit') -eq $true }).Count
     unknown_token_calls                 = $dsUnknownTokenCalls
     unknown_cost_calls                  = $dsUnknownCostCalls
     cost_completeness                   = $(if ($dsRows.Count -eq 0) { 'no_calls' } elseif ($dsUnknownCostCalls -eq 0) { 'complete' } else { 'partial_unknown_records_present' })

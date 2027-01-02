@@ -292,12 +292,44 @@ try {
     assert.equal(res.error_code, "model_mismatch");
   });
 
+  await test("extractModelFromSessionExport tracks assistant_turns, length_truncations, and hit_step_limit", async () => {
+    const mock = new MockBackend();
+    const msgs = Array.from({ length: 20 }, (_, i) => ({
+      type: "assistant",
+      finish: i === 5 || i === 12 ? "length" : i === 19 ? "stop" : "tool-calls",
+      model: { providerID: "deepseek", id: "deepseek-v4-pro" },
+    }));
+    const exported = extractModelFromSessionExport(
+      {
+        info: {
+          model: { providerID: "deepseek", id: "deepseek-v4-pro" },
+          location: { directory: projDir },
+          cost: 0.05,
+          tokens: { input: 500, output: 1000, reasoning: 0, cache: { read: 200, write: 0 } },
+        },
+        messages: msgs,
+      },
+      20
+    );
+    assert.equal(exported.assistantTurns, 20);
+    assert.equal(exported.lengthTruncations, 2);
+    assert.equal(exported.hitStepLimit, true);
+
+    const res = await executeValidatedDelegate(
+      { directory: projDir, task: "write output", task_id: "task-trunc-1", attempt_id: 1 },
+      { backend: mock, opencodeBin: "mock-opencode", ledgerPath, validationOpts: testValidationOpts, verifySessionModel: async () => exported }
+    );
+    assert.equal(res.assistant_turns, 20);
+    assert.equal(res.length_truncations, 2);
+    assert.equal(res.hit_step_limit, true);
+  });
+
   await test("ledger is strictly sanitized: no project_name, no raw error text, no prompt text", async () => {
     const raw = fs.readFileSync(ledgerPath, "utf8");
     assert.equal(raw.includes("proj_alpha"), false);
     assert.equal(raw.includes("write output"), false);
     const lines = raw.trim().split("\n");
-    assert.equal(lines.length, 6);
+    assert.equal(lines.length, 7);
     for (const line of lines) {
       const rec = JSON.parse(line);
       assert.equal("project_name" in rec, false);
@@ -306,13 +338,17 @@ try {
     }
   });
 
-  await test("MCP server registers only 3 guarded tools and defaults timeout_ms to 300000", async () => {
+  await test("MCP server registers only 3 guarded tools and exposes isolated Pro config parameters", async () => {
     const mock = new MockBackend();
     const server = createGuardedServer({ backend: mock, ledgerPath, validationOpts: testValidationOpts });
     const toolNames = Object.keys(server._registeredTools ?? {});
     assert.deepEqual(toolNames.sort(), ["delegate_task", "get_delegate_config", "list_models"]);
     const cfgOut = await server._registeredTools.get_delegate_config.handler({ response_format: "json" });
     assert.equal(cfgOut.structuredContent.timeout_ms, 300_000);
+    assert.equal(cfgOut.structuredContent.configured_max_tokens, 16384);
+    assert.equal(cfgOut.structuredContent.configured_build_steps, 20);
+    assert.equal(cfgOut.structuredContent.configured_http_timeout_ms, 180_000);
+    assert.equal(cfgOut.structuredContent.thinking_type, "disabled");
   });
 
   await test("list_models filters provider locally without passing positional provider to opencode CLI", async () => {

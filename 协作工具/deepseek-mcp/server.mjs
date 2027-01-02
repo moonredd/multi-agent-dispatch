@@ -5,6 +5,8 @@ import {
   SESSION_EXPORT_TIMEOUT_MS,
   DEFAULT_LEDGER_PATH,
   DEFAULT_ALLOWED_ROOTS_FILE,
+  DEFAULT_OPENCODE_CONFIG_DIR,
+  readOpencodeProConfig,
   loadAllowedRootsPolicy,
   executeValidatedDelegate,
 } from "./validator.mjs";
@@ -46,10 +48,16 @@ export function createGuardedServer(deps = {}) {
     },
     async () => {
       const policy = loadAllowedRootsPolicy(validationOpts);
+      const proCfg = readOpencodeProConfig(deps.opencodeConfigDir ?? DEFAULT_OPENCODE_CONFIG_DIR);
       const payload = {
         mode: "hard_guarded_v4_pro",
         locked_model: LOCKED_MODEL,
         opencode_bin: opencodeBin,
+        opencode_config_dir: proCfg.opencode_config_dir,
+        configured_max_tokens: proCfg.configured_max_tokens,
+        configured_build_steps: proCfg.configured_build_steps,
+        configured_http_timeout_ms: proCfg.configured_http_timeout_ms,
+        thinking_type: proCfg.thinking_type,
         default_agent: "build",
         auto_approve: false,
         timeout_ms: timeoutMs,

@@ -41,8 +41,8 @@ if (keyLoad.status !== 0 || !keyLoad.stdout?.trim()) {
 process.env.DEEPSEEK_API_KEY = keyLoad.stdout.trim();
 keyLoad.stdout = "";
 
+process.env.XDG_CONFIG_HOME = path.join(toolRoot, "deepseek-mcp/opencode-config");
 for (const [name, relative] of Object.entries({
-  XDG_CONFIG_HOME: "config",
   XDG_DATA_HOME: "data",
   XDG_CACHE_HOME: "cache",
   XDG_STATE_HOME: "state",

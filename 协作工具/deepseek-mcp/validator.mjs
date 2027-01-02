@@ -10,6 +10,34 @@ export const SESSION_EXPORT_TIMEOUT_MS = 8_000;
 export const DEFAULT_TOOL_ROOT = "F:\\Codex\\Projects\\多agent协作\\协作工具";
 export const DEFAULT_LEDGER_PATH = path.join(DEFAULT_TOOL_ROOT, "metrics", "ledger.jsonl");
 export const DEFAULT_ALLOWED_ROOTS_FILE = path.join(DEFAULT_TOOL_ROOT, "allowed-roots.json");
+export const DEFAULT_OPENCODE_CONFIG_DIR = path.join(DEFAULT_TOOL_ROOT, "deepseek-mcp", "opencode-config");
+
+export function readOpencodeProConfig(configDir = DEFAULT_OPENCODE_CONFIG_DIR) {
+  const cfgFile = path.join(configDir, "opencode", "opencode.json");
+  const out = {
+    opencode_config_dir: configDir,
+    opencode_config_file: cfgFile,
+    exists: false,
+    configured_max_tokens: null,
+    configured_build_steps: null,
+    configured_http_timeout_ms: null,
+    thinking_type: null,
+  };
+  try {
+    if (!fs.existsSync(cfgFile)) return out;
+    const raw = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+    out.exists = true;
+    out.configured_max_tokens = pickFiniteNumber(raw?.providers?.deepseek?.body, "max_tokens");
+    out.configured_build_steps = pickFiniteNumber(raw?.agents?.build, "steps");
+    out.configured_http_timeout_ms = pickFiniteNumber(raw?.providers?.deepseek?.settings, "timeout");
+    out.thinking_type = typeof raw?.providers?.deepseek?.body?.thinking?.type === "string"
+      ? raw.providers.deepseek.body.thinking.type
+      : null;
+  } catch {
+    // Non-fatal
+  }
+  return out;
+}
 
 const SAFE_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_SUBTASK_RE = /^[A-Za-z0-9._-]{1,32}$/;
@@ -371,7 +399,7 @@ export function validateDelegateArgs(args = {}, opts = {}) {
   };
 }
 
-export function extractModelFromSessionExport(exportedJson) {
+export function extractModelFromSessionExport(exportedJson, configuredBuildSteps = 20) {
   if (!exportedJson || typeof exportedJson !== "object") {
     return {
       actualModel: "unknown",
@@ -379,6 +407,9 @@ export function extractModelFromSessionExport(exportedJson) {
       evidence: "unverified_empty_export",
       sessionDirectory: null,
       rawUsage: null,
+      assistantTurns: null,
+      lengthTruncations: null,
+      hitStepLimit: false,
     };
   }
   const models = new Set();
@@ -391,11 +422,21 @@ export function extractModelFromSessionExport(exportedJson) {
   };
 
   addModel(exportedJson.info?.model);
+  let assistantTurns = 0;
+  let lengthTruncations = 0;
   if (Array.isArray(exportedJson.messages)) {
     for (const msg of exportedJson.messages) {
-      if (msg?.type === "assistant") addModel(msg.model);
+      if (msg?.type === "assistant") {
+        assistantTurns++;
+        addModel(msg.model);
+        if (msg.finish === "length") lengthTruncations++;
+      }
     }
   }
+  const hitStepLimit =
+    typeof configuredBuildSteps === "number" &&
+    configuredBuildSteps > 0 &&
+    assistantTurns >= configuredBuildSteps;
 
   const sessionDirectory =
     typeof exportedJson.info?.location?.directory === "string" && exportedJson.info.location.directory.trim()
@@ -428,6 +469,9 @@ export function extractModelFromSessionExport(exportedJson) {
       evidence: "unverified_no_model_in_export",
       sessionDirectory,
       rawUsage,
+      assistantTurns,
+      lengthTruncations,
+      hitStepLimit,
     };
   }
   const list = [...models];
@@ -437,10 +481,18 @@ export function extractModelFromSessionExport(exportedJson) {
     evidence: "opencode_session_export",
     sessionDirectory,
     rawUsage,
+    assistantTurns,
+    lengthTruncations,
+    hitStepLimit,
   };
 }
 
-export function verifySessionModelLocal(opencodeBin, sessionId, timeoutMs = SESSION_EXPORT_TIMEOUT_MS) {
+export function verifySessionModelLocal(
+  opencodeBin,
+  sessionId,
+  timeoutMs = SESSION_EXPORT_TIMEOUT_MS,
+  configuredBuildSteps = 20
+) {
   if (!sessionId) {
     return {
       actualModel: "unknown",
@@ -448,13 +500,19 @@ export function verifySessionModelLocal(opencodeBin, sessionId, timeoutMs = SESS
       evidence: "unverified_no_session_id",
       sessionDirectory: null,
       rawUsage: null,
+      assistantTurns: null,
+      lengthTruncations: null,
+      hitStepLimit: false,
     };
   }
+  // Strip DEEPSEEK_API_KEY during read-only session export so --standalone can never spend quota auto-resuming old sessions
+  const exportEnv = { ...process.env };
+  delete exportEnv.DEEPSEEK_API_KEY;
   const res = spawnSync(opencodeBin, ["session", "export", "--standalone", sessionId], {
     encoding: "utf8",
     timeout: timeoutMs,
     windowsHide: true,
-    env: process.env,
+    env: exportEnv,
   });
   if (res.error?.code === "ETIMEDOUT") {
     return {
@@ -463,6 +521,9 @@ export function verifySessionModelLocal(opencodeBin, sessionId, timeoutMs = SESS
       evidence: "unverified_export_timeout",
       sessionDirectory: null,
       rawUsage: null,
+      assistantTurns: null,
+      lengthTruncations: null,
+      hitStepLimit: false,
     };
   }
   if (res.status !== 0 || !res.stdout?.trim()) {
@@ -472,11 +533,14 @@ export function verifySessionModelLocal(opencodeBin, sessionId, timeoutMs = SESS
       evidence: "unverified_export_failed",
       sessionDirectory: null,
       rawUsage: null,
+      assistantTurns: null,
+      lengthTruncations: null,
+      hitStepLimit: false,
     };
   }
   try {
     const parsed = JSON.parse(res.stdout);
-    return extractModelFromSessionExport(parsed);
+    return extractModelFromSessionExport(parsed, configuredBuildSteps);
   } catch {
     return {
       actualModel: "unknown",
@@ -484,6 +548,9 @@ export function verifySessionModelLocal(opencodeBin, sessionId, timeoutMs = SESS
       evidence: "unverified_export_parse_error",
       sessionDirectory: null,
       rawUsage: null,
+      assistantTurns: null,
+      lengthTruncations: null,
+      hitStepLimit: false,
     };
   }
 }
@@ -709,13 +776,25 @@ export async function executeValidatedDelegate(args, deps) {
     bin: opencodeBin,
   };
 
+  const proCfg = readOpencodeProConfig(deps.opencodeConfigDir ?? DEFAULT_OPENCODE_CONFIG_DIR);
+  const configuredBuildSteps = deps.configuredBuildSteps ?? proCfg.configured_build_steps ?? 20;
+
   const startedAt = new Date().toISOString();
   const eventId = `ev-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const res = await backend.run(req);
 
   const evidenceInfo = res.sessionId
-    ? await verifySessionModel(opencodeBin, res.sessionId, sessionExportTimeoutMs)
-    : { actualModel: "unknown", modelsObserved: [], evidence: "unverified_no_session_id", sessionDirectory: null, rawUsage: null };
+    ? await verifySessionModel(opencodeBin, res.sessionId, sessionExportTimeoutMs, configuredBuildSteps)
+    : {
+        actualModel: "unknown",
+        modelsObserved: [],
+        evidence: "unverified_no_session_id",
+        sessionDirectory: null,
+        rawUsage: null,
+        assistantTurns: null,
+        lengthTruncations: null,
+        hitStepLimit: false,
+      };
 
   const ver = evaluateVerification(evidenceInfo, v.directory);
 
@@ -738,6 +817,10 @@ export async function executeValidatedDelegate(args, deps) {
 
   const usage = resolveIndependentUsage(res.usage, evidenceInfo.rawUsage, Boolean(res.ok));
 
+  const assistantTurns = typeof evidenceInfo?.assistantTurns === "number" ? evidenceInfo.assistantTurns : null;
+  const lengthTruncations = typeof evidenceInfo?.lengthTruncations === "number" ? evidenceInfo.lengthTruncations : null;
+  const hitStepLimit = Boolean(evidenceInfo?.hitStepLimit);
+
   const structured = {
     ok,
     execution_ok: Boolean(res.ok),
@@ -756,6 +839,9 @@ export async function executeValidatedDelegate(args, deps) {
     directory: v.directory,
     session_directory: ver.canonicalSessionDir,
     session_id: res.sessionId ?? null,
+    assistant_turns: assistantTurns,
+    length_truncations: lengthTruncations,
+    hit_step_limit: hitStepLimit,
     result: res.text ?? "",
     ...(error ? { error } : {}),
     usage,
@@ -786,6 +872,9 @@ export async function executeValidatedDelegate(args, deps) {
       weighted_tokens: usage.weighted_tokens,
       usage_source: usage.usage_source,
       tool_turns: Array.isArray(res.actions) ? res.actions.length : null,
+      assistant_turns: assistantTurns,
+      length_truncations: lengthTruncations,
+      hit_step_limit: hitStepLimit,
       duration_s: typeof res.durationMs === "number" ? Math.round((res.durationMs / 1000) * 10) / 10 : null,
       cost_amount: usage.cost_amount,
       cost_currency: usage.cost_currency,

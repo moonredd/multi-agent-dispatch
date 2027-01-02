@@ -276,6 +276,28 @@ exit /b 0
   }
   Pass "DeepSeek timeout cannot be masked by manual -FirstPassStatus passed (failed=1, rate=0)"
 
+  # 4f. V3.1.2 truncation observability: hit_step_limit=true cannot be masked as clean first-pass & counts tracked
+  $truncLedger = Join-Path $tmp "trunc_guard.jsonl"
+  $dsTruncRow = [ordered]@{ event_id="ev-tr-1"; ts="2027-01-02T10:00:00Z"; task_id="t-step-trunc"; subtask_id="default"; attempt_id="1"; project_hash="aabbccdd1122"; executor="deepseek-v4-pro"; mode="delegate"; trigger_reason="delegated"; ok=$true; verification_status="verified"; requested_model="deepseek/deepseek-v4-pro"; actual_model="deepseek/deepseek-v4-pro"; uncached_input_tokens=500; cached_input_tokens=100; output_tokens=5000; weighted_tokens=20510; tool_turns=16; assistant_turns=20; length_truncations=2; hit_step_limit=$true; duration_s=140.0; cost_amount=0.06; cost_currency="unconfirmed_provider_unit"; cost_unit="opencode_reported_cost"; cost_source="opencode_session_export"; rework=$false; accepted=$null; error_code="none" }
+  [IO.File]::AppendAllText($truncLedger, (($dsTruncRow | ConvertTo-Json -Compress) + "`n"), $utf8)
+  $null = Run-Pass "t-step-trunc outcome with manual FirstPassStatus=passed" { powershell -NoProfile -File "$root\Record-TaskOutcome.ps1" -TaskId "t-step-trunc" -ProjectDirectory $orig -RecordType outcome-update -Outcome accepted -FirstPassStatus passed -TaskTier XL -RiskLevel high -ReasonCode verified_ok -LedgerPath $truncLedger }
+  $mTrunc = (Run-Pass "Show-Metrics trunc guard" { powershell -NoProfile -File "$root\Show-Metrics.ps1" -LedgerPath $truncLedger -AsJson }) | ConvertFrom-Json
+  if ($mTrunc.deepseek_api_usage.length_truncated_calls -ne 1 -or $mTrunc.deepseek_api_usage.step_limit_calls -ne 1 -or $mTrunc.deepseek_first_pass.passed -ne 0 -or $mTrunc.deepseek_first_pass.failed -ne 1) {
+    throw "Step-limit truncation tracking/guard failed: $($mTrunc | ConvertTo-Json -Depth 5)"
+  }
+  Pass "V3.1.2 length_truncated_calls & step_limit_calls tracked and hit_step_limit blocks false first-pass pass"
+
+  # 4g. Isolated Pro opencode.json check (no flash, 16384 max_tokens, 20 steps, 180s HTTP timeout)
+  $proCfgPath = Join-Path $root 'deepseek-mcp\opencode-config\opencode\opencode.json'
+  if (-not (Test-Path -LiteralPath $proCfgPath -PathType Leaf)) { throw "Missing isolated Pro opencode.json" }
+  $proCfgRaw = Get-Content -LiteralPath $proCfgPath -Raw -Encoding UTF8
+  if ($proCfgRaw -match 'deepseek-flash') { throw "Isolated Pro opencode.json must not reference deepseek-flash" }
+  $proCfg = $proCfgRaw | ConvertFrom-Json
+  if ($proCfg.providers.deepseek.body.max_tokens -ne 16384 -or $proCfg.agents.build.steps -ne 20 -or $proCfg.providers.deepseek.settings.timeout -ne 180000) {
+    throw "Isolated Pro opencode.json parameter mismatch: $proCfgRaw"
+  }
+  Pass "Isolated Pro opencode.json verified (max_tokens=16384, steps=20, timeout=180000, 0 flash)"
+
   # ===== 5. V3.1 Plugin Rules, Skill & Code Consistency Checks =====
   $plgRoot = Join-Path $env:USERPROFILE '.gemini\config\plugins\multi-agent-dispatch'
   $pj = Get-Content (Join-Path $plgRoot 'plugin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
